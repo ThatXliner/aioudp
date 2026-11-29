@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator
+from typing import TYPE_CHECKING, Any
 
 from aioudp import connection
 from aioudp.connection import _Endpoint, _Inbox
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 
 class _ClientProtocol(_Endpoint):

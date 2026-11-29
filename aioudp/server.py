@@ -6,10 +6,13 @@ import asyncio
 import functools
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Callable, Coroutine, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from aioudp import connection
 from aioudp.connection import _Endpoint, _Inbox
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable, Coroutine
 
 logger = logging.getLogger(__name__)
 
