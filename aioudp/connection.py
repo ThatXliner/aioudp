@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 from typing import Any, Tuple
 
 from aioudp import exceptions
@@ -22,8 +21,11 @@ class _Inbox:
         self.read_any = False
 
     def put(self, item: bytes | Exception) -> None:
-        with contextlib.suppress(asyncio.QueueFull):
-            self._queue.put_nowait(item)
+        if self._queue.full():
+            if not isinstance(item, Exception):
+                return
+            self._queue.get_nowait()
+        self._queue.put_nowait(item)
 
     def close(self) -> list[bytes | Exception]:
         """Close the inbox and return the items nobody read."""

@@ -106,7 +106,7 @@ async def serve(
     host: str,
     port: int,
     handler: Callable[[connection.Connection], Coroutine[Any, Any, None]],
-    queue_size: int | None = None,
+    queue_size: int | None = 1024,
     max_connections: int | None = None,
     **kwargs: Any,  # noqa: ANN401
 ) -> AsyncIterator[None]:
@@ -138,8 +138,9 @@ async def serve(
 
         queue_size (int | None):
             The maximum size of the message queue used internally.
-            Defaults to None, meaning an unlimited size.
+            Defaults to 1024. None means an unlimited size.
             When the queue is full, new messages are dropped.
+            A socket error replaces the oldest message instead.
             Unless you know for sure what you're doing,
             there is no need to change this value.
         max_connections (int | None):
