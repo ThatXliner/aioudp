@@ -31,6 +31,7 @@ class _ServerProtocol(_Endpoint):
         self.max_connections = max_connections
         self.sessions: dict[connection.AddrType, _Session] = {}
         self.tasks: set[asyncio.Task[None]] = set()
+        self.lost: asyncio.Future[None] = asyncio.get_running_loop().create_future()
 
     def datagram_received(self, data: bytes, addr: connection.AddrType) -> None:
         session = self.sessions.get(addr)
@@ -99,6 +100,7 @@ class _ServerProtocol(_Endpoint):
     def connection_lost(self, _exc: Exception | None) -> None:
         for session in self.sessions.values():
             session.inbox.close()
+        self.lost.set_result(None)
 
 
 @asynccontextmanager
@@ -174,3 +176,4 @@ async def serve(
         for task in protocol.tasks:
             task.cancel()
         await asyncio.gather(*protocol.tasks, return_exceptions=True)
+        await protocol.lost

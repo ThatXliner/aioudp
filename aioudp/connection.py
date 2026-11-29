@@ -116,7 +116,8 @@ class Connection:
             :meth:`remote_address`
 
         Returns:
-            tuple[str, int]: This is a `tuple` containing the hostname and port
+            tuple[str, int]: This is a `tuple` containing the hostname and port.
+            For IPv6, the tuple also contains the flow info and scope ID.
 
         """
         address: AddrType = self._endpoint.transport.get_extra_info("sockname")
@@ -130,7 +131,8 @@ class Connection:
             :meth:`local_address`
 
         Returns:
-            tuple[str, int]: This is a `tuple` containing the hostname and port
+            tuple[str, int]: This is a `tuple` containing the hostname and port.
+            For IPv6, the tuple also contains the flow info and scope ID.
 
         """
         if self._peer is not None:
