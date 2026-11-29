@@ -6,12 +6,17 @@ import asyncio
 import functools
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Callable, Coroutine
+from typing import Any, AsyncIterator, Callable, Coroutine, NamedTuple
 
 from aioudp import connection
 from aioudp.connection import _Endpoint, _Inbox
 
 logger = logging.getLogger(__name__)
+
+
+class _Session(NamedTuple):
+    inbox: _Inbox
+    task: asyncio.Task[None]
 
 
 class _ServerProtocol(_Endpoint):
@@ -22,21 +27,35 @@ class _ServerProtocol(_Endpoint):
     ) -> None:
         self.handler = handler
         self.queue_size = queue_size
-        self.inboxes: dict[connection.AddrType, _Inbox] = {}
+        self.sessions: dict[connection.AddrType, _Session] = {}
         self.tasks: set[asyncio.Task[None]] = set()
 
     def datagram_received(self, data: bytes, addr: connection.AddrType) -> None:
-        if addr not in self.inboxes:
-            inbox = self.inboxes[addr] = _Inbox(self.queue_size)
-            task = asyncio.create_task(
-                self.handler(connection.Connection(self, inbox, addr)),
-            )
-            self.tasks.add(task)
-            task.add_done_callback(functools.partial(self.handler_done, addr))
-        self.inboxes[addr].put(data)
+        session = self.sessions.get(addr)
+        # A finished handler's done callback runs a loop step after it returns.
+        if session is None or session.task.done():
+            session = self.start_session(addr)
+        session.inbox.put(data)
 
-    def handler_done(self, addr: connection.AddrType, task: asyncio.Task[None]) -> None:
-        self.inboxes.pop(addr).close()
+    def start_session(self, addr: connection.AddrType) -> _Session:
+        inbox = _Inbox(self.queue_size)
+        task = asyncio.create_task(
+            self.handler(connection.Connection(self, inbox, addr)),
+        )
+        session = self.sessions[addr] = _Session(inbox, task)
+        self.tasks.add(task)
+        task.add_done_callback(functools.partial(self.handler_done, addr, session))
+        return session
+
+    def handler_done(
+        self,
+        addr: connection.AddrType,
+        session: _Session,
+        task: asyncio.Task[None],
+    ) -> None:
+        session.inbox.close()
+        if self.sessions.get(addr) is session:
+            del self.sessions[addr]
         self.tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
             task.get_loop().call_exception_handler(
@@ -51,8 +70,8 @@ class _ServerProtocol(_Endpoint):
         logger.warning("Socket error on the server", exc_info=exc)
 
     def connection_lost(self, _exc: Exception | None) -> None:
-        for inbox in self.inboxes.values():
-            inbox.close()
+        for session in self.sessions.values():
+            session.inbox.close()
 
 
 @asynccontextmanager
