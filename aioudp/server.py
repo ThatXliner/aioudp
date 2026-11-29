@@ -24,15 +24,22 @@ class _ServerProtocol(_Endpoint):
         self,
         handler: Callable[[connection.Connection], Coroutine[Any, Any, None]],
         queue_size: int | None,
+        max_connections: int | None,
     ) -> None:
         self.handler = handler
         self.queue_size = queue_size
+        self.max_connections = max_connections
         self.sessions: dict[connection.AddrType, _Session] = {}
         self.tasks: set[asyncio.Task[None]] = set()
 
     def datagram_received(self, data: bytes, addr: connection.AddrType) -> None:
         session = self.sessions.get(addr)
         if session is None:
+            if (
+                self.max_connections is not None
+                and len(self.tasks) >= self.max_connections
+            ):
+                return
             session = self.start_session(addr, [])
         elif session.task.done():
             # Its done callback has not run yet.
@@ -100,6 +107,7 @@ async def serve(
     port: int,
     handler: Callable[[connection.Connection], Coroutine[Any, Any, None]],
     queue_size: int | None = None,
+    max_connections: int | None = None,
     **kwargs: Any,  # noqa: ANN401
 ) -> AsyncIterator[None]:
     """Run a UDP server.
@@ -134,15 +142,27 @@ async def serve(
             When the queue is full, new messages are dropped.
             Unless you know for sure what you're doing,
             there is no need to change this value.
+        max_connections (int | None):
+            The maximum number of handlers that run at the same time.
+            Defaults to None, meaning no limit.
+            While the limit is reached, the server drops messages
+            from addresses that have no running handler.
+            See :ref:`faq-connection-end`.
         **kwargs:
             Additional keyword arguments to pass to
 
             `loop.create_datagram_endpoint <https://docs.python.org/3/library/asyncio-eventloop.html#asyncio.loop.create_datagram_endpoint>`_.
 
+    Raises:
+        ValueError: ``max_connections`` is less than 1
+
     """
+    if max_connections is not None and max_connections < 1:
+        msg = "max_connections must be at least 1"
+        raise ValueError(msg)
     loop = asyncio.get_running_loop()
     _, protocol = await loop.create_datagram_endpoint(
-        lambda: _ServerProtocol(handler, queue_size),
+        lambda: _ServerProtocol(handler, queue_size, max_connections),
         local_addr=(host, port),
         **kwargs,
     )

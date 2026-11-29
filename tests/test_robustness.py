@@ -388,3 +388,37 @@ async def test_serve_exit_starts_no_handler_for_queued_messages():
         pending = asyncio.all_tasks() - before
         await asyncio.sleep(0.1)
     assert (len(runs), pending) == (1, set())
+
+
+@bounded
+async def test_max_connections_drops_new_addresses_until_a_slot_frees():
+    release = asyncio.get_running_loop().create_future()
+    served = []
+
+    async def handler(connection):
+        message = await connection.recv()
+        served.append(message)
+        if message == b"first":
+            await release
+        await connection.send(message)
+
+    async with aioudp.serve(HOST, 9234, handler, max_connections=1):
+        async with aioudp.connect(HOST, 9234) as first:
+            async with aioudp.connect(HOST, 9234) as second:
+                await first.send(b"first")
+                while not served:
+                    await asyncio.sleep(0.01)
+                await second.send(b"dropped")
+                await asyncio.sleep(0.1)
+                assert served == [b"first"]
+                release.set_result(None)
+                assert await first.recv() == b"first"
+                await second.send(b"second")
+                assert await second.recv() == b"second"
+    assert served == [b"first", b"second"]
+
+
+async def test_max_connections_below_one_is_rejected():
+    with pytest.raises(ValueError, match="max_connections"):
+        async with aioudp.serve(HOST, 9235, triple_echo, max_connections=0):
+            pass
