@@ -73,7 +73,7 @@ class _ServerProtocol(_Endpoint):
             # A burst can queue more messages than the handler read before
             # it returned. They belong to the address's next connection.
             unread = self.take_unread(session)
-            if unread:
+            if unread and not self.transport.is_closing():
                 self.start_session(addr, unread)
             else:
                 del self.sessions[addr]
