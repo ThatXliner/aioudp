@@ -422,3 +422,15 @@ async def test_max_connections_below_one_is_rejected():
     with pytest.raises(ValueError, match="max_connections"):
         async with aioudp.serve(HOST, 9235, triple_echo, max_connections=0):
             pass
+
+
+@bounded
+async def test_socket_error_is_not_dropped_when_the_queue_is_full():
+    async with aioudp.connect(HOST, 9236, queue_size=1) as connection:
+        async with aioudp.serve(HOST, 9236, triple_echo):
+            await connection.send(b"fills the queue")
+            await asyncio.sleep(0.1)
+        await connection.send(b"nobody is listening")
+        await asyncio.sleep(0.2)
+        with pytest.raises(OSError):
+            await connection.recv()
