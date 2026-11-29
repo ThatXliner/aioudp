@@ -442,3 +442,33 @@ async def test_port_is_free_as_soon_as_serve_exits():
         pass
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.bind((HOST, 9237))
+
+
+def ipv6_loopback_available():
+    if not socket.has_ipv6:
+        return False
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_DGRAM) as sock:
+            sock.bind(("::1", 0))
+    except OSError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(not ipv6_loopback_available(), reason="no IPv6 loopback")
+@bounded
+async def test_ipv6_addresses_carry_flow_info_and_scope_id():
+    remote = asyncio.get_running_loop().create_future()
+
+    async def handler(connection):
+        remote.set_result(connection.remote_address)
+        await connection.send(b"ok")
+
+    async with aioudp.serve("::1", 9242, handler):
+        async with aioudp.connect("::1", 9242) as connection:
+            await connection.send(b"hi")
+            assert await connection.recv() == b"ok"
+            assert len(connection.local_address) == 4
+            assert len(connection.remote_address) == 4
+            assert connection.remote_address[:2] == ("::1", 9242)
+            assert await remote == connection.local_address

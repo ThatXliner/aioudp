@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Tuple
+from typing import Any, Tuple, Union
 
 from aioudp import exceptions
 
 __all__ = ["Connection"]
 
-AddrType = Tuple[str, int]
+# IPv6 socket addresses also carry the flow info and scope ID.
+AddrType = Union[Tuple[str, int], Tuple[str, int, int, int]]
 
 _PROACTOR_LOOP: type | tuple[()] = getattr(asyncio, "ProactorEventLoop", ())
 
@@ -116,8 +117,9 @@ class Connection:
             :meth:`remote_address`
 
         Returns:
-            tuple[str, int]: This is a `tuple` containing the hostname and port.
-            For IPv6, the tuple also contains the flow info and scope ID.
+            tuple[str, int] | tuple[str, int, int, int]: The host and port.
+            An IPv6 address also contains the flow info and scope ID.
+            Use ``address[:2]`` to get the host and port of either kind.
 
         """
         address: AddrType = self._endpoint.transport.get_extra_info("sockname")
@@ -131,8 +133,9 @@ class Connection:
             :meth:`local_address`
 
         Returns:
-            tuple[str, int]: This is a `tuple` containing the hostname and port.
-            For IPv6, the tuple also contains the flow info and scope ID.
+            tuple[str, int] | tuple[str, int, int, int]: The host and port.
+            An IPv6 address also contains the flow info and scope ID.
+            Use ``address[:2]`` to get the host and port of either kind.
 
         """
         if self._peer is not None:
