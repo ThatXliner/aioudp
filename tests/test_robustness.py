@@ -379,11 +379,12 @@ async def test_serve_exit_starts_no_handler_for_queued_messages():
         await asyncio.sleep(0.1)
         returning.set()
 
+    before = asyncio.all_tasks()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         async with aioudp.serve(HOST, 9241, handler):
             for message in (b"a", b"b", b"c"):
                 sock.sendto(message, (HOST, 9241))
             await returning.wait()
-        pending = asyncio.all_tasks() - {asyncio.current_task()}
+        pending = asyncio.all_tasks() - before
         await asyncio.sleep(0.1)
     assert (len(runs), pending) == (1, set())
