@@ -308,7 +308,7 @@ async def test_server_receives_after_peer_vanishes():
 
 
 @bounded
-async def test_message_right_after_handler_returns_starts_new_handler():
+async def test_messages_a_handler_did_not_read_start_new_handlers():
     received = []
 
     async def one_shot(connection):
@@ -321,3 +321,23 @@ async def test_message_right_after_handler_returns_starts_new_handler():
             while len(received) < 20:
                 await asyncio.sleep(0.01)
     assert received == [b"%d" % index for index in range(20)]
+
+
+@bounded
+async def test_unread_queued_messages_start_new_handlers_in_order():
+    gate = asyncio.Event()
+    received = []
+
+    async def one_shot(connection):
+        await gate.wait()
+        received.append(await connection.recv())
+
+    async with aioudp.serve(HOST, 9238, one_shot):
+        async with aioudp.connect(HOST, 9238) as connection:
+            for message in (b"a", b"b", b"c"):
+                await connection.send(message)
+            await asyncio.sleep(0.1)
+            gate.set()
+            while len(received) < 3:
+                await asyncio.sleep(0.01)
+    assert received == [b"a", b"b", b"c"]
