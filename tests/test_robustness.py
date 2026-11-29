@@ -305,3 +305,19 @@ async def test_server_receives_after_peer_vanishes():
         async with aioudp.connect(HOST, 9232) as connection:
             await connection.send(b"still there?")
             assert await asyncio.wait_for(connection.recv(), 1) == b"still there?"
+
+
+@bounded
+async def test_message_right_after_handler_returns_starts_new_handler():
+    received = []
+
+    async def one_shot(connection):
+        received.append(await connection.recv())
+
+    async with aioudp.serve(HOST, 9233, one_shot):
+        async with aioudp.connect(HOST, 9233) as connection:
+            for index in range(20):
+                await connection.send(b"%d" % index)
+            while len(received) < 20:
+                await asyncio.sleep(0.01)
+    assert received == [b"%d" % index for index in range(20)]
