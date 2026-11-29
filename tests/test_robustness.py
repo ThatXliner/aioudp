@@ -434,3 +434,11 @@ async def test_socket_error_is_not_dropped_when_the_queue_is_full():
         await asyncio.sleep(0.2)
         with pytest.raises(OSError):
             await connection.recv()
+
+
+@bounded
+async def test_port_is_free_as_soon_as_serve_exits():
+    async with aioudp.serve(HOST, 9237, triple_echo):
+        pass
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.bind((HOST, 9237))
