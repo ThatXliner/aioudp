@@ -1,6 +1,7 @@
 import asyncio
 import functools
 import logging
+import socket
 import sys
 
 import pytest
@@ -366,3 +367,23 @@ async def test_handler_that_reads_nothing_runs_once_per_message():
                 await asyncio.sleep(0.2)
         assert len(runs) == 2, (handler.__name__, len(runs))
     assert len(errors) == 2
+
+
+@bounded
+async def test_serve_exit_starts_no_handler_for_queued_messages():
+    returning = asyncio.Event()
+    runs = []
+
+    async def handler(_connection):
+        runs.append(None)
+        await asyncio.sleep(0.1)
+        returning.set()
+
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        async with aioudp.serve(HOST, 9241, handler):
+            for message in (b"a", b"b", b"c"):
+                sock.sendto(message, (HOST, 9241))
+            await returning.wait()
+        pending = asyncio.all_tasks() - {asyncio.current_task()}
+        await asyncio.sleep(0.1)
+    assert (len(runs), pending) == (1, set())
