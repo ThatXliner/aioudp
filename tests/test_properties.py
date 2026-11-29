@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import sys
 from collections import Counter
 from contextlib import AsyncExitStack
 from typing import Any, Awaitable, Callable, TypeVar
@@ -143,10 +142,6 @@ async def test_raising_handler_does_not_affect_other_peers(
                 assert await conn.recv() == b"still there?"
 
 
-@pytest.mark.xfail(
-    sys.platform == "win32" and sys.version_info < (3, 10),
-    reason="CPython's proactor recvfrom fails on ICMP port-unreachable before 3.10",
-)
 @given(vanished=st.integers(1, 4))
 @pytest.mark.asyncio
 @bounded
@@ -201,11 +196,6 @@ async def test_full_client_queue_drops_silently(
     assert errors == []
 
 
-@pytest.mark.xfail(
-    sys.platform == "win32" and sys.version_info < (3, 10),
-    reason="Intermittently receives nothing on Windows before 3.10; not diagnosed",
-    strict=False,
-)
 @given(queue_size=st.integers(1, 4), overflow=st.integers(1, 32))
 @pytest.mark.asyncio
 @bounded
