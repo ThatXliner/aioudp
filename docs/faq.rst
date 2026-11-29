@@ -77,6 +77,17 @@ For example, this handler returns after 30 seconds of silence:
                 return
             await connection.send(message)
 
+Every new source address starts a handler, and UDP source addresses are easy to fake.
+On a public server, pass ``max_connections`` to :func:`~aioudp.serve` to limit how many handlers run at once:
+
+.. code-block:: python
+
+    async with aioudp.serve("0.0.0.0", 9999, handler, max_connections=1000):
+        ...
+
+While the limit is reached, the server drops messages from addresses that have no running handler.
+Combine the limit with a timeout like the one above, so that silent clients free their slots.
+
 .. _faq-add-timeout:
 
 How can I add a timeout?
