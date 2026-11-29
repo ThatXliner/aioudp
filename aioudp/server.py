@@ -32,13 +32,21 @@ class _ServerProtocol(_Endpoint):
 
     def datagram_received(self, data: bytes, addr: connection.AddrType) -> None:
         session = self.sessions.get(addr)
-        # A finished handler's done callback runs a loop step after it returns.
-        if session is None or session.task.done():
-            session = self.start_session(addr)
+        if session is None:
+            session = self.start_session(addr, [])
+        elif session.task.done():
+            # Its done callback has not run yet.
+            session = self.start_session(addr, session.inbox.close())
         session.inbox.put(data)
 
-    def start_session(self, addr: connection.AddrType) -> _Session:
+    def start_session(
+        self,
+        addr: connection.AddrType,
+        unread: list[bytes | Exception],
+    ) -> _Session:
         inbox = _Inbox(self.queue_size)
+        for item in unread:
+            inbox.put(item)
         task = asyncio.create_task(
             self.handler(connection.Connection(self, inbox, addr)),
         )
@@ -53,10 +61,15 @@ class _ServerProtocol(_Endpoint):
         session: _Session,
         task: asyncio.Task[None],
     ) -> None:
-        session.inbox.close()
-        if self.sessions.get(addr) is session:
-            del self.sessions[addr]
         self.tasks.discard(task)
+        if self.sessions.get(addr) is session:
+            # A burst can queue more messages than the handler read before
+            # it returned. They belong to the address's next connection.
+            unread = session.inbox.close()
+            if unread:
+                self.start_session(addr, unread)
+            else:
+                del self.sessions[addr]
         if not task.cancelled() and task.exception() is not None:
             task.get_loop().call_exception_handler(
                 {

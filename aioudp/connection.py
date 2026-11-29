@@ -24,11 +24,16 @@ class _Inbox:
         with contextlib.suppress(asyncio.QueueFull):
             self._queue.put_nowait(item)
 
-    def close(self) -> None:
+    def close(self) -> list[bytes | Exception]:
+        """Close the inbox and return the items nobody read."""
+        if self.closed:
+            return []
         self.closed = True
+        unread = []
         while not self._queue.empty():
-            self._queue.get_nowait()
+            unread.append(self._queue.get_nowait())
         self._queue.put_nowait(exceptions.ConnectionClosedError())
+        return unread
 
     async def get(self) -> bytes:
         item = await self._queue.get()
