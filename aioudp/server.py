@@ -6,12 +6,17 @@ import asyncio
 import functools
 import logging
 from contextlib import asynccontextmanager
-from typing import Any, AsyncIterator, Callable, Coroutine
+from typing import Any, AsyncIterator, Callable, Coroutine, NamedTuple
 
 from aioudp import connection
 from aioudp.connection import _Endpoint, _Inbox
 
 logger = logging.getLogger(__name__)
+
+
+class _Session(NamedTuple):
+    inbox: _Inbox
+    task: asyncio.Task[None]
 
 
 class _ServerProtocol(_Endpoint):
@@ -22,22 +27,56 @@ class _ServerProtocol(_Endpoint):
     ) -> None:
         self.handler = handler
         self.queue_size = queue_size
-        self.inboxes: dict[connection.AddrType, _Inbox] = {}
+        self.sessions: dict[connection.AddrType, _Session] = {}
         self.tasks: set[asyncio.Task[None]] = set()
 
     def datagram_received(self, data: bytes, addr: connection.AddrType) -> None:
-        if addr not in self.inboxes:
-            inbox = self.inboxes[addr] = _Inbox(self.queue_size)
-            task = asyncio.create_task(
-                self.handler(connection.Connection(self, inbox, addr)),
-            )
-            self.tasks.add(task)
-            task.add_done_callback(functools.partial(self.handler_done, addr))
-        self.inboxes[addr].put(data)
+        session = self.sessions.get(addr)
+        if session is None:
+            session = self.start_session(addr, [])
+        elif session.task.done():
+            # Its done callback has not run yet.
+            session = self.start_session(addr, self.take_unread(session))
+        session.inbox.put(data)
 
-    def handler_done(self, addr: connection.AddrType, task: asyncio.Task[None]) -> None:
-        self.inboxes.pop(addr).close()
+    def start_session(
+        self,
+        addr: connection.AddrType,
+        unread: list[bytes | Exception],
+    ) -> _Session:
+        inbox = _Inbox(self.queue_size)
+        for item in unread:
+            inbox.put(item)
+        task = asyncio.create_task(
+            self.handler(connection.Connection(self, inbox, addr)),
+        )
+        session = self.sessions[addr] = _Session(inbox, task)
+        self.tasks.add(task)
+        task.add_done_callback(functools.partial(self.handler_done, addr, session))
+        return session
+
+    @staticmethod
+    def take_unread(session: _Session) -> list[bytes | Exception]:
+        unread = session.inbox.close()
+        # The message that started a handler belongs to it, read or not.
+        # Handing it on would restart a handler that never reads, forever.
+        return unread if session.inbox.read_any else unread[1:]
+
+    def handler_done(
+        self,
+        addr: connection.AddrType,
+        session: _Session,
+        task: asyncio.Task[None],
+    ) -> None:
         self.tasks.discard(task)
+        if self.sessions.get(addr) is session:
+            # A burst can queue more messages than the handler read before
+            # it returned. They belong to the address's next connection.
+            unread = self.take_unread(session)
+            if unread and not self.transport.is_closing():
+                self.start_session(addr, unread)
+            else:
+                del self.sessions[addr]
         if not task.cancelled() and task.exception() is not None:
             task.get_loop().call_exception_handler(
                 {
@@ -51,8 +90,8 @@ class _ServerProtocol(_Endpoint):
         logger.warning("Socket error on the server", exc_info=exc)
 
     def connection_lost(self, _exc: Exception | None) -> None:
-        for inbox in self.inboxes.values():
-            inbox.close()
+        for session in self.sessions.values():
+            session.inbox.close()
 
 
 @asynccontextmanager
@@ -70,6 +109,8 @@ async def serve(
     The first message from a new address starts ``handler`` with a new
     :class:`~aioudp.Connection`. That connection closes when ``handler``
     returns, and the next message from the same address starts a new one.
+    Messages that arrived after the first one and that ``handler`` did not
+    read also start a new one.
     If ``handler`` raises, the event loop's exception handler reports it.
     When the server stops, it cancels the handlers that are still running
     and waits for them to finish.

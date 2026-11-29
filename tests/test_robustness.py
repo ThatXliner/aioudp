@@ -1,6 +1,7 @@
 import asyncio
 import functools
 import logging
+import socket
 import sys
 
 import pytest
@@ -305,3 +306,85 @@ async def test_server_receives_after_peer_vanishes():
         async with aioudp.connect(HOST, 9232) as connection:
             await connection.send(b"still there?")
             assert await asyncio.wait_for(connection.recv(), 1) == b"still there?"
+
+
+@bounded
+async def test_messages_a_handler_did_not_read_start_new_handlers():
+    received = []
+
+    async def one_shot(connection):
+        received.append(await connection.recv())
+
+    async with aioudp.serve(HOST, 9233, one_shot):
+        async with aioudp.connect(HOST, 9233) as connection:
+            for index in range(20):
+                await connection.send(b"%d" % index)
+            while len(received) < 20:
+                await asyncio.sleep(0.01)
+    assert received == [b"%d" % index for index in range(20)]
+
+
+@bounded
+async def test_unread_queued_messages_start_new_handlers_in_order():
+    gate = asyncio.Event()
+    received = []
+
+    async def one_shot(connection):
+        await gate.wait()
+        received.append(await connection.recv())
+
+    async with aioudp.serve(HOST, 9238, one_shot):
+        async with aioudp.connect(HOST, 9238) as connection:
+            for message in (b"a", b"b", b"c"):
+                await connection.send(message)
+            await asyncio.sleep(0.1)
+            gate.set()
+            while len(received) < 3:
+                await asyncio.sleep(0.01)
+    assert received == [b"a", b"b", b"c"]
+
+
+@bounded
+async def test_handler_that_reads_nothing_runs_once_per_message():
+    errors = loop_errors()
+    runs = []
+
+    async def greet(connection):
+        runs.append(None)
+        await connection.send(b"hello")
+
+    async def explode(_connection):
+        runs.append(None)
+        raise error_freed_only_by_gc()
+
+    for port, handler in ((9239, greet), (9240, explode)):
+        runs.clear()
+        async with aioudp.serve(HOST, port, handler):
+            async with aioudp.connect(HOST, port) as connection:
+                await connection.send(b"a")
+                await asyncio.sleep(0.2)
+                await connection.send(b"b")
+                await asyncio.sleep(0.2)
+        assert len(runs) == 2, (handler.__name__, len(runs))
+    assert len(errors) == 2
+
+
+@bounded
+async def test_serve_exit_starts_no_handler_for_queued_messages():
+    returning = asyncio.Event()
+    runs = []
+
+    async def handler(_connection):
+        runs.append(None)
+        await asyncio.sleep(0.1)
+        returning.set()
+
+    before = asyncio.all_tasks()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        async with aioudp.serve(HOST, 9241, handler):
+            for message in (b"a", b"b", b"c"):
+                sock.sendto(message, (HOST, 9241))
+            await returning.wait()
+        pending = asyncio.all_tasks() - before
+        await asyncio.sleep(0.1)
+    assert (len(runs), pending) == (1, set())

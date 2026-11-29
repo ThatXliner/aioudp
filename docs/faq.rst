@@ -63,6 +63,8 @@ When the server stops, it cancels every handler that is still running.
 
 To end a conversation sooner, return from the handler.
 The next message from the same address starts the handler again with a new connection.
+Messages that were queued behind the handler's first message, and that it did not read, also start it again.
+The message that started a handler belongs to that handler, even if the handler never reads it.
 For example, this handler returns after 30 seconds of silence:
 
 .. code-block:: python
