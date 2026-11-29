@@ -30,7 +30,7 @@ class _ClientProtocol(_Endpoint):
 async def connect(
     host: str,
     port: int,
-    queue_size: int | None = None,
+    queue_size: int | None = 1024,
     **kwargs: Any,  # noqa: ANN401
 ) -> AsyncIterator[connection.Connection]:
     """Connect to a UDP server.
@@ -43,8 +43,9 @@ async def connect(
         port (int): The server's port number.
         queue_size (int | None):
             The maximum size of the message queue used internally.
-            Defaults to None, meaning an unlimited size.
+            Defaults to 1024. None means an unlimited size.
             When the queue is full, new messages are dropped.
+            A socket error replaces the oldest message instead.
             Unless you know for sure what you're doing,
             there is no need to change this value.
         **kwargs:

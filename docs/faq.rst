@@ -58,7 +58,7 @@ When does a server connection end?
 
 When the handler returns.
 UDP has no close message, so the server cannot tell that a client left.
-A handler that loops with ``async for message in connection`` keeps running, and keeps its queue in memory, until the server stops.
+A handler that loops with ``async for message in connection`` keeps running, and keeps its queue of up to ``queue_size`` messages in memory, until the server stops.
 When the server stops, it cancels every handler that is still running.
 
 To end a conversation sooner, return from the handler.
