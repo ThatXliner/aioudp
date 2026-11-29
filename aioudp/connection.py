@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Tuple, Union
+from typing import Any
 
 from aioudp import exceptions
 
 __all__ = ["Connection"]
 
 # IPv6 socket addresses also carry the flow info and scope ID.
-AddrType = Union[Tuple[str, int], Tuple[str, int, int, int]]
+AddrType = tuple[str, int] | tuple[str, int, int, int]
 
 _PROACTOR_LOOP: type | tuple[()] = getattr(asyncio, "ProactorEventLoop", ())
 

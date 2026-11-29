@@ -86,7 +86,7 @@ build-backend = "poetry.core.masonry.api"
 [tool.ruff]
 # Same as Black.
 line-length = 88
-target-version = "py38"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = ["ALL"]
@@ -99,6 +99,10 @@ ignore = [
     "FIX002", # "Line contains TODO, consider resolving the issue"
     "FBT",    # I actually don't know why this exists
     # and it seems useless so ignore it
+    # typing.get_type_hints must resolve the public API's hints at runtime
+    "TC001",
+    "TC002",
+    "TC003",
     # Fix doc rule conflicts
     "D203",
     "D213",

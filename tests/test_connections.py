@@ -1,3 +1,6 @@
+import inspect
+import typing
+
 import pytest
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
@@ -72,3 +75,16 @@ async def test_empty_data():
         async with aioudp.connect("localhost", 9999) as connection:
             with pytest.raises(ValueError):
                 await connection.send(b"")
+
+
+@pytest.mark.parametrize(
+    "annotated",
+    [
+        aioudp.serve,
+        aioudp.connect,
+        aioudp.Connection.local_address.fget,
+        aioudp.Connection.remote_address.fget,
+    ],
+)
+def test_public_type_hints_resolve_at_runtime(annotated):
+    assert typing.get_type_hints(inspect.unwrap(annotated))

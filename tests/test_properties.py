@@ -3,8 +3,9 @@ from __future__ import annotations
 import asyncio
 import functools
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
-from typing import Any, Awaitable, Callable, TypeVar
+from typing import Any, TypeVar
 
 import pytest
 from hypothesis import example, given
