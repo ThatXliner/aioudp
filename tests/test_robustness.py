@@ -341,3 +341,28 @@ async def test_unread_queued_messages_start_new_handlers_in_order():
             while len(received) < 3:
                 await asyncio.sleep(0.01)
     assert received == [b"a", b"b", b"c"]
+
+
+@bounded
+async def test_handler_that_reads_nothing_runs_once_per_message():
+    errors = loop_errors()
+    runs = []
+
+    async def greet(connection):
+        runs.append(None)
+        await connection.send(b"hello")
+
+    async def explode(_connection):
+        runs.append(None)
+        raise error_freed_only_by_gc()
+
+    for port, handler in ((9239, greet), (9240, explode)):
+        runs.clear()
+        async with aioudp.serve(HOST, port, handler):
+            async with aioudp.connect(HOST, port) as connection:
+                await connection.send(b"a")
+                await asyncio.sleep(0.2)
+                await connection.send(b"b")
+                await asyncio.sleep(0.2)
+        assert len(runs) == 2, (handler.__name__, len(runs))
+    assert len(errors) == 2
