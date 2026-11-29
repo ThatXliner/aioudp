@@ -36,7 +36,7 @@ class _ServerProtocol(_Endpoint):
             session = self.start_session(addr, [])
         elif session.task.done():
             # Its done callback has not run yet.
-            session = self.start_session(addr, session.inbox.close())
+            session = self.start_session(addr, self.take_unread(session))
         session.inbox.put(data)
 
     def start_session(
@@ -55,6 +55,13 @@ class _ServerProtocol(_Endpoint):
         task.add_done_callback(functools.partial(self.handler_done, addr, session))
         return session
 
+    @staticmethod
+    def take_unread(session: _Session) -> list[bytes | Exception]:
+        unread = session.inbox.close()
+        # The message that started a handler belongs to it, read or not.
+        # Handing it on would restart a handler that never reads, forever.
+        return unread if session.inbox.read_any else unread[1:]
+
     def handler_done(
         self,
         addr: connection.AddrType,
@@ -65,7 +72,7 @@ class _ServerProtocol(_Endpoint):
         if self.sessions.get(addr) is session:
             # A burst can queue more messages than the handler read before
             # it returned. They belong to the address's next connection.
-            unread = session.inbox.close()
+            unread = self.take_unread(session)
             if unread:
                 self.start_session(addr, unread)
             else:
@@ -102,6 +109,8 @@ async def serve(
     The first message from a new address starts ``handler`` with a new
     :class:`~aioudp.Connection`. That connection closes when ``handler``
     returns, and the next message from the same address starts a new one.
+    Messages that arrived after the first one and that ``handler`` did not
+    read also start a new one.
     If ``handler`` raises, the event loop's exception handler reports it.
     When the server stops, it cancels the handlers that are still running
     and waits for them to finish.

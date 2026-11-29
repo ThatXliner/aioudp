@@ -19,6 +19,7 @@ class _Inbox:
     def __init__(self, queue_size: int | None) -> None:
         self._queue: asyncio.Queue[bytes | Exception] = asyncio.Queue(queue_size or 0)
         self.closed = False
+        self.read_any = False
 
     def put(self, item: bytes | Exception) -> None:
         with contextlib.suppress(asyncio.QueueFull):
@@ -42,6 +43,7 @@ class _Inbox:
             raise exceptions.ConnectionClosedError
         if isinstance(item, Exception):
             raise item
+        self.read_any = True
         return item
 
 
@@ -141,8 +143,9 @@ class Connection:
         A server connection closes when its handler returns
         or when :func:`~aioudp.serve` exits.
         Once the connection is closed, every call raises
-        :class:`~aioudp.exceptions.ConnectionClosedError`
-        and messages that were still queued are dropped.
+        :class:`~aioudp.exceptions.ConnectionClosedError`.
+        When a handler returns, messages it did not read start the next
+        handler for the same address. Otherwise, queued messages are dropped.
 
         Returns:
             bytes: The received `bytes`.
